@@ -1,0 +1,45 @@
+name: build-jinsb-zh
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: |
+          xcodebuild -version || true
+          ls -1 /Applications | grep -i '^Xcode' || true
+          xcrun --sdk iphoneos --show-sdk-version || true
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Show selected Xcode
+        run: xcodebuild -version
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          python3 tools/make_source.py source --inline jinsb/default_source.json
+          xcodebuild -project jinsb.xcodeproj -scheme jinsb -configuration Debug -sdk iphoneos \
+            -derivedDataPath build ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.example.jinsb.zh build
+          APP=$(find build/Build/Products -maxdepth 3 -type d -name 'jinsb.app' | head -1)
+          echo "APP=$APP"
+          ls -la "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry ../jinsb-zh-unsigned.ipa Payload)
+          ls -l jinsb-zh-unsigned.ipa
+          shasum -a 256 jinsb-zh-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jinsb-zh-unsigned-ipa
+          path: jinsb-zh-unsigned.ipa
+          if-no-files-found: error
